@@ -1,6 +1,9 @@
 import express from 'express';
 import { graphqlHTTP } from 'express-graphql';
-import { buildSchema } from 'graphql';
+import { buildSchema, GraphQLError } from 'graphql';
+
+// Use DataLoader to batch and cache database queries
+import DataLoader from 'dataloader';
 
 // Sample data
 const books = [
@@ -59,6 +62,19 @@ const schema = buildSchema(`
   }
 `);
 
+// Create a loader for books
+const bookLoader = new DataLoader(async (ids) => {
+    // This would be a database query in a real app
+    const results = ids.map(id => {
+        const book = books.find(book => book.id === id);
+        if (!book) {
+            throw new Error('Book not found');
+        }
+        return book;
+    });
+    return results;
+});
+
 // Implement Resolvers
 // Define resolvers for the schema fields
 const root = {
@@ -66,7 +82,9 @@ const root = {
     books: () => books,
 
     // Resolver for fetching a single book by ID
-    book: ({ id }) => books.find(book => book.id === id),
+    book: ({ id }) => {
+        return bookLoader.load(id);
+    },
 
     // Resolver for searhing books
     searchBooks: ({ query }) => {
@@ -80,6 +98,14 @@ const root = {
 
     // Mutation resolvers
     addBook: ({ input }) => {
+        // Data Validation
+        // Validate input data before processing:
+        if (input.year && (input.year < 0 || input.year > new Date().getFullYear() + 1)) {
+            throw new GraphQLError('Ivalid publication year', {
+                extensions: { code: 'BAD_USER_INPUT '}
+            });
+        }
+
         const newBook = {
             id: String(books.length + 1),
             ...input
